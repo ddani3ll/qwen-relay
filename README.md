@@ -32,3 +32,21 @@ Używaj wyłącznie danych syntetycznych. Opisy i opublikowane komentarze są wi
 ## Testy offline
 
 Uruchom `python3 -m unittest -v` z katalogu repozytorium. Testy zastępują GitHub i Ollamę atrapami i używają tymczasowego katalogu wyników.
+
+## Recenzja kodu i testów Guardian Intelligence
+
+Moduł `review.py` działa obok monitora. Uruchamiaj go na Kali z katalogu qwen-relay, tylko dla zaufanego projektu. Nie przyjmuje poleceń z GitHuba ani od modelu.
+
+| Polecenie | Działanie |
+| --- | --- |
+| `python3 review.py` | Lokalny podgląd raportu, bez kontaktu z GitHubem. |
+| `python3 review.py --send` | Jednorazowy test i wysłanie do prywatnego Guardian-Monitor. |
+| `python3 review.py --send --watch` | Pierwsza kontrola od razu, potem co 5 minut. Ctrl+C kończy pracę. |
+
+Tryb jednorazowy uruchamia lokalny kod testów z uprawnieniami użytkownika. Tryb ciągły używa programu bubblewrap (`bwrap`) z wyłączoną siecią i ograniczonym widokiem plików. Wymaga działających przestrzeni nazw użytkownika, systemowego Pythona z /usr i środowiska .venv w katalogu projektu. Gdy izolacja jest niedostępna, raport może zawierać diff ze statusem INCOMPLETE. Testy nie są wtedy ponawiane bez izolacji w trybie ciągłym.
+
+- Raport zawiera różnice względem HEAD dla guardian/ingestion.py i tests/test_ingestion.py, w tym zmiany w indeksie i nowe pliki. Przed pierwszym commitem bazą jest pusty zbiór. Nowy plik będzie widoczny w całości. Brak różnic oznacza brak zgłoszenia.
+- Testy pytest działają na tymczasowej kopii modułów Pythona, testów i wybranych plików konfiguracyjnych, bez kopiowania bazy i raportów. Limit wynosi 120 sekund. Wtyczki zewnętrzne nie są automatycznie ładowane. Kod i wyniki nie są przekazywane Ollamie.
+- Zgłoszenie GUARDIAN REVIEW zawiera identyfikator kopii i zbiorcze wyniki z JUnit XML. Nie zawiera surowych logów. CHECK wymaga sprawdzenia, INCOMPLETE oznacza brak pełnego wyniku. Raport nie potwierdza objęcia testami każdej funkcji.
+- Skrypt wstrzymuje raport przy zmianie kopii podczas testów, dowiązaniach, niektórych wzorcach sekretów lub różnicy większej niż 48 000 bajtów. Filtr nie wykrywa wszystkich danych wrażliwych. Przed włączeniem wysyłki przejrzyj zawartość obu plików.
+- Lokalny znacznik i porównanie ostatnich 100 zgłoszeń ograniczają duplikaty. Decyzję podejmij po recenzji, podając numer zgłoszenia i wersję. Akceptacja nie wykonuje zmian ani wdrożeń.
