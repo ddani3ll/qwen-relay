@@ -1,80 +1,91 @@
-# Qwen Relay v3
+# LocalAgent Relay
 
-Prywatna kolejka GitHub Issues do obsługi lokalnej Ollamy i testów Guardian Intelligence. To repozytorium zawiera wyłącznie narzędzie. Nie publikuj tutaj zadań ani wyników.
+> Your AI. Your hardware. Your control.
 
-## Sterowanie z telefonu
+LocalAgent Relay v3 lets you use a private GitHub Issues queue from your phone to select a local Ollama model, request text drafts and run a fixed test suite for a local Python project.
 
-Na Kali sprawdź konto i adres Ollamy według instrukcji poniżej. Zatrzymaj stary monitor i uruchom z katalogu repozytorium:
+**This public repository contains the tool. Keep tasks and results in the private queue.** Model inference runs locally. GitHub stores issue descriptions, posted drafts and status reports. Anyone with access to the queue can read them.
+
+## Before you start
+
+**Version 3 is configured for one installation.** Before using a fork, review the owner check in `verify()` and the `REPO`, `ROOT`, `OUT`, `STATUS` and `FILES` constants in `qwen_relay.py`. The queue must be private and the project directory must exist. Check the project-specific paths in `review.py` before enabling test reports. Cloning this repository alone does not configure a new installation.
+
+On Kali Linux, use Python 3.11 or later, GitHub CLI with access to the private queue, and a trusted local Ollama server. Check the signed-in account with `gh auth status`.
+
+The default Ollama address is `http://127.0.0.1:11434`. If Ollama runs on a Windows host, replace HOST with its address on a trusted local network. HTTP traffic is unencrypted.
+
+```bash
+export QWEN_RELAY_URL=http://HOST:11434
+```
+
+The default model allowlist is `qwen4-codex:32k,qwen4:35b-a3b`. To select other compatible local GGUF text models, set `QWEN_RELAY_MODELS` before startup to a comma-separated list of installed names with tags and no spaces. Models must support a 32K context and `think=false`. Relay checks local tags and digests. It does not install models.
+
+## Start v3
+
+Stop any previous monitor with Ctrl+C. From the repository directory, run the offline tests and start one monitor on one machine.
 
 ```bash
 python3 -B -m unittest -q && python3 -B relay_v3.py
 ```
 
-Pozostaw jeden proces na jednym komputerze. W prywatnym [Guardian-Monitor](https://github.com/TraceGuardianUK/Guardian-Monitor/issues) znajdź **Guardian status** z napisem Monitor v3 i świeżą godziną UTC. Kontrola odbywa się co minutę, dłuższe operacje opóźniają kolejny cykl. CPU i RAM dotyczą Kali. VRAM oznacza pamięć przypisaną modelowi przez Ollamę. Brak pomiaru obciążenia GPU i CPU hosta Windows.
+Keep the terminal open. In the private queue, open the status issue named by `STATUS` and look for **Monitor v3** and a recent UTC timestamp. The monitor checks the queue every minute. Longer operations can delay the next check. CPU and RAM refer to Kali. VRAM is memory Ollama allocated to a model. The monitor does not measure Windows host CPU or GPU utilisation.
 
-Utwórz nowe zgłoszenie jako właściciel kolejki.
+## Control the relay from your phone
 
-| Dokładny tytuł | Opis | Po potwierdzeniu |
+On first launch, v3 pauses text tasks until you select a model. **Review open issues before starting a model.** Previously queued text requests can run without another confirmation. The selected model persists across restarts and can reload on the next request after it leaves memory.
+
+Create an issue as the queue owner. Use the exact title and body below.
+
+| Issue title | Issue body | Action after confirmation |
 | --- | --- | --- |
-| RELAY START | np. `qwen4-codex:32k` | Ładuje zainstalowany model na 10 minut i wybiera go dla kolejki tekstowej po weryfikacji w ps. |
-| RELAY STOP | dokładna nazwa modelu | Zwalnia model. Jeśli był wybrany, pauzuje kolejkę tekstową. |
-| RELAY TEST | zostaw pusty | Testuje kopię lokalnego kodu w bubblewrap. Udostępnia wyłącznie zbiorczy wynik. |
+| `RELAY START` | Exact installed model tag, for example `qwen4-codex:32k` | Load the model with a ten-minute keep-alive and select it after verifying it is running. |
+| `RELAY STOP` | Exact installed model tag | Unload the model and pause text tasks if it was selected. An answer already in progress can finish. |
+| `RELAY TEST` | Leave empty | Run the project tests on an isolated copy using bubblewrap and post aggregate results only. |
 
-1. Sprawdź operację, nazwę lub skrót wersji w komentarzu. Jeśli się zgadzają, skopiuj sam tekst `ZATWIERDZAM ...` jako nowy komentarz w tym samym zgłoszeniu w ciągu 15 minut. Nie edytuj komentarza. Aby anulować, zamknij przed zatwierdzeniem.
-2. Poczekaj na komentarz z wynikiem. Po wygaśnięciu, zmianie wersji lub edycji zadania zamknij zgłoszenie i utwórz nowe. Nieobsługiwane nazwy, PR, cudze zgłoszenia i wątki ze 100 komentarzami są pomijane. Przy przerwaniu sprawdź stan przed ponowieniem. Lokalny zapis próby zapobiega automatycznemu powtórzeniu po restarcie. Nie usuwaj katalogu stanu.
-3. Pierwszy start v3 wstrzymuje kolejkę tekstową do wyboru modelu. Wybór przeżywa restart i wygaśnięcie modelu w pamięci. Następne QWEN CHECK, TASK lub DRAFT mogą go załadować ponownie. Te trzy zadania działają bez dodatkowego kodu, w tym wcześniejsze otwarte zadania. Przed START przejrzyj kolejkę. STOP nie przerywa trwającej odpowiedzi.
+1. Check the action and the model name or project snapshot identifier in the relay comment.
+2. To approve, copy the exact confirmation line starting with `ZATWIERDZAM` into a new comment on the same issue within 15 minutes. Do not edit a comment to approve. To cancel, close the issue before approval.
+3. Wait for the result. If the request expires, the version changes or the issue is edited, close it and create a new one. After an interruption, check the current state before retrying. Keep the local state directory intact so a recorded attempt is not repeated automatically after a restart.
 
-Domyślna lista lokalna to `qwen4-codex:32k,qwen4:35b-a3b`. Możesz przed startem ustawić `QWEN_RELAY_MODELS` na listę zaufanych nazw GGUF z tagami oddzielonych przecinkami bez spacji. Wybieraj modele tekstowe obsługujące ustawienia kolejki (32K, think=false). Relay sprawdza tagi i skróty lokalne. Nie instaluje modeli. Używaj zaufanego serwera Ollama w trybie lokalnym. Testy wymagają zaufanego projektu, .venv i działającego bwrap. Brak izolacji oznacza brak uruchomienia testów.
+Control requests skip unsupported names, pull requests, issues from other authors and threads with 100 or more comments. Isolated tests require a trusted project, its `.venv` and working `bwrap`. If isolation is unavailable, the relay skips the tests.
 
-Kod potwierdzenia chroni przed przypadkowym wykonaniem. Każdy z dostępem do konta właściciela może też zatwierdzać. To nie jest drugi składnik logowania. Nie udostępniaj konta ani tokenów. Skrypt nie wykonuje poleceń powłoki z Issues. Zatrzymasz go przez Ctrl+C.
+The confirmation step prevents accidental actions. Anyone controlling the owner account can also approve them. Keep access tokens and account credentials private.
 
-## Tryb zgodności v2
+## Request a draft
 
-### Uruchomienie na Kali
+The following titles are literal v3 commands retained for compatibility. Use the issue body for a task of up to 4,000 characters. These requests do not require a confirmation code.
 
-Potrzebujesz Pythona 3.11+, GitHub CLI z dostępem do zgłoszeń jako `ddani3ll` i modelu `qwen4-codex:32k`. Katalog `~/Projects/Guardian-Intelligence` musi istnieć. Kod znajduje się w tym repozytorium. Kolejka pozostaje w [Guardian-Monitor](https://github.com/TraceGuardianUK/Guardian-Monitor/issues).
-
-1. Sprawdź konto poleceniem `gh auth status`.
-2. Jeśli Ollama działa na hoście Windows, ustaw w terminalu `export QWEN_RELAY_URL=http://ADRES_HOSTA:11434`, zastępując ADRES_HOSTA adresem z zaufanej sieci lokalnej. Domyślnie używany jest adres 127.0.0.1. Ruch HTTP nie jest szyfrowany.
-3. Zatrzymaj poprzedni monitor za pomocą Ctrl+C. Obie wersje współdzielą blokadę i katalog wyników.
-4. Uruchom `python3 qwen_relay.py`. Zostaw terminal otwarty. Ctrl+C zatrzymuje proces.
-
-### Kolejka
-
-Utwórz zgłoszenie na koncie właściciela w prywatnym Guardian-Monitor. Użyj dokładnego tytułu z tabeli. Zadanie wpisz w opisie, do 4000 znaków.
-
-| Tytuł | Wynik |
+| Issue title | Result |
 | --- | --- |
-| QWEN CHECK | Oczekuje OK i zamyka zgłoszenie po udanym teście. |
-| QWEN TASK | Zapisuje odpowiedź lokalnie i zamyka zgłoszenie. Dla nowego zadania utwórz nowe zgłoszenie. |
-| QWEN DRAFT | Zapisuje szkic lokalnie i dodaje go jako komentarz do recenzji. Zgłoszenie pozostaje otwarte. |
+| `QWEN CHECK` | Check for an OK response and close the issue on success. |
+| `QWEN TASK` | Save the answer locally and close the issue. Create a new issue for each new task. |
+| `QWEN DRAFT` | Save a local draft, post it for review if the filter permits and leave the issue open. |
 
-Co pięć minut skrypt sprawdza do 100 ostatnio aktualizowanych otwartych zgłoszeń i PR. Pomija PR i wpisy innych autorów. Panel Guardian status podaje czas UTC, stan załadowania modelu oraz rozmiary i daty modyfikacji dwóch monitorowanych plików. Wyniki pozostają w `~/.local/state/guardian-monitor/`.
+Find local results in the local directory configured by `OUT`. If posting is withheld, inspect the matching file in `drafts-v2/` locally. Reference the issue number and draft version when reviewing a result.
 
-## Granice działania
+The model receives the task text. Relay does not run shell commands from issues, execute generated answers, edit project files or deploy changes. Review and integration are manual. Use synthetic examples only. Keep secrets and personal information out of prompts and reports. The draft filter cannot detect every sensitive value.
 
-Model otrzymuje tekst zadania. Skrypt nie wykonuje odpowiedzi w powłoce, nie edytuje kodu projektu i nie wdraża zmian. Recenzja i akceptacja są ręczne. Do recenzji podawaj numer zgłoszenia i identyfikator wersji szkicu.
+## Offline tests and legacy mode
 
-Używaj wyłącznie danych syntetycznych. Opisy i opublikowane komentarze są widoczne dla osób z dostępem do kolejki. Filtr szkiców wykrywa tylko część informacji wrażliwych. Nie umieszczaj sekretów ani danych osobowych w zadaniach.
+Run `python3 -m unittest -v` from the repository directory for detailed offline test results. Tests use simulated GitHub and Ollama responses and temporary output directories.
 
-## Testy offline
+For the legacy v2 text monitor, stop v3 and run `python3 qwen_relay.py`. Both versions share a lock and state directory. The v2 monitor uses `qwen4-codex:32k` and checks up to 100 recently updated open issues and pull requests every five minutes. It skips pull requests and other authors. Its status report includes UTC time, model loading status and the sizes and modification times of the two monitored files. Stop it with Ctrl+C.
 
-Uruchom `python3 -m unittest -v` z katalogu repozytorium. Testy zastępują GitHub i Ollamę atrapami i używają tymczasowego katalogu wyników.
+## Optional project review
 
-## Recenzja kodu i testów Guardian Intelligence
+Run `review.py` alongside the monitor from the repository directory on Kali. Use it only with a trusted project. It accepts no commands from GitHub or the model.
 
-Moduł `review.py` działa obok monitora. Uruchamiaj go na Kali z katalogu qwen-relay, tylko dla zaufanego projektu. Nie przyjmuje poleceń z GitHuba ani od modelu.
-
-| Polecenie | Działanie |
+| Command | Behaviour |
 | --- | --- |
-| `python3 review.py` | Lokalny podgląd raportu, bez kontaktu z GitHubem. |
-| `python3 review.py --send` | Jednorazowy test i wysłanie do prywatnego Guardian-Monitor. |
-| `python3 review.py --send --watch` | Pierwsza kontrola od razu, potem co 5 minut. Ctrl+C kończy pracę. |
+| `python3 review.py` | Preview a report locally without contacting GitHub. |
+| `python3 review.py --send` | Run a one-off check and send the report to the private queue. |
+| `python3 review.py --send --watch` | Check immediately and then every five minutes. Stop with Ctrl+C. |
 
-Tryb jednorazowy uruchamia lokalny kod testów z uprawnieniami użytkownika. Tryb ciągły używa programu bubblewrap (`bwrap`) z wyłączoną siecią i ograniczonym widokiem plików. Wymaga działających przestrzeni nazw użytkownika, systemowego Pythona z /usr i środowiska .venv w katalogu projektu. Gdy izolacja jest niedostępna, raport może zawierać diff ze statusem INCOMPLETE. Testy nie są wtedy ponawiane bez izolacji w trybie ciągłym.
+**Review both files before enabling uploads.** Reports include changes to the two monitored Python files relative to HEAD, including staged changes and new files. Before the first commit, the baseline is empty. New files appear in full. No difference means no issue.
 
-- Raport zawiera różnice względem HEAD dla guardian/ingestion.py i tests/test_ingestion.py, w tym zmiany w indeksie i nowe pliki. Przed pierwszym commitem bazą jest pusty zbiór. Nowy plik będzie widoczny w całości. Brak różnic oznacza brak zgłoszenia.
-- Testy pytest działają na tymczasowej kopii modułów Pythona, testów i wybranych plików konfiguracyjnych, bez kopiowania bazy i raportów. Limit wynosi 120 sekund. Wtyczki zewnętrzne nie są automatycznie ładowane. Kod i wyniki nie są przekazywane Ollamie.
-- Zgłoszenie GUARDIAN REVIEW zawiera identyfikator kopii i zbiorcze wyniki z JUnit XML. Nie zawiera surowych logów. CHECK wymaga sprawdzenia, INCOMPLETE oznacza brak pełnego wyniku. Raport nie potwierdza objęcia testami każdej funkcji.
-- Skrypt wstrzymuje raport przy zmianie kopii podczas testów, dowiązaniach, niektórych wzorcach sekretów lub różnicy większej niż 48 000 bajtów. Filtr nie wykrywa wszystkich danych wrażliwych. Przed włączeniem wysyłki przejrzyj zawartość obu plików.
-- Lokalny znacznik i porównanie ostatnich 100 zgłoszeń ograniczają duplikaty. Decyzję podejmij po recenzji, podając numer zgłoszenia i wersję. Akceptacja nie wykonuje zmian ani wdrożeń.
+One-off tests run with your user permissions. Watch mode uses bubblewrap with networking disabled and restricted file access. It requires working user namespaces, system Python under `/usr` and a project `.venv`. If isolation fails, the report can include a diff marked `INCOMPLETE`. Watch mode never retries without isolation.
+
+Pytest runs on a temporary copy of Python modules, tests and selected configuration files. The database and reports are excluded. The timeout is 120 seconds and third-party plugin autoloading is disabled. Code and test results are not sent to Ollama.
+
+A review issue includes the snapshot identifier and aggregate JUnit XML results, without raw logs. `CHECK` requires review and `INCOMPLETE` indicates a partial result. A passing run does not establish full test coverage.
+
+The script withholds reports for snapshots that change during testing, symbolic links, certain secret patterns or diffs larger than 48,000 bytes. A local marker and comparison against the last 100 issues reduce duplicates. Review the issue number and snapshot version before deciding. Approval does not apply or deploy changes.
