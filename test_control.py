@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import relay_v3 as v
+import relay as v
 
 
 class Controls(unittest.TestCase):
@@ -11,18 +11,19 @@ class Controls(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         root = Path(folder.name)
-        self.model = "qwen4-codex:32k"
+        self.model = "example:local"
         self.tag = dict(name=self.model, digest="a"*64, details={"format": "gguf"})
         self.issue = dict(id=123, number=5, state="open", user=dict(id=1),
                           title="RELAY START", body=self.model)
         self.comments = []
         self.running = []
         self.calls = []
-        self.files = {"guardian.py": b"pass"}
+        self.files = {"app.py": b"pass"}
         for context in (
-            patch.dict(v.os.environ, QWEN_RELAY_MODELS=self.model),
+            patch.dict(v.os.environ, LOCALAGENT_MODELS=self.model, LOCALAGENT_PROJECT=str(root)),
             patch.multiple(v.relay, OUT=root, ROOT=root, MODEL=self.model,
                            verify=lambda: 1, github=self.gh, ollama=self.api),
+            patch.object(v.review, "FILES", ("app.py",)),
             patch.object(v.review, "snapshot", lambda root: self.files),
             patch.object(v.time, "sleep"),
         ):
@@ -90,7 +91,7 @@ class Controls(unittest.TestCase):
 
     def test_reject_approval(self):
         self.approve()
-        for change in ({"user":{"id":2}}, {"updated_at":2}, {"body":"ZATWIERDZAM"}, {"id":0}):
+        for change in ({"user":{"id":2}}, {"updated_at":2}, {"body":"APPROVE"}, {"id":0}):
             with patch.dict(self.comments[-1], change):
                 self.assertFalse(self.step())
         self.comments.pop(0)
@@ -131,7 +132,7 @@ class Controls(unittest.TestCase):
     def test_changed_files(self):
         self.issue.update(title="RELAY TEST", body=None)
         self.approve()
-        self.files["guardian.py"] = b"changed"
+        self.files["app.py"] = b"changed"
         with patch.object(v.review, "run_tests") as run:
             self.assertFalse(self.step())
             run.assert_not_called()
@@ -162,9 +163,22 @@ class Controls(unittest.TestCase):
             return self.gh(url, method, **data)
         with patch.object(v.relay, "github", github):
             v.relay.cycle(v)
-            self.assertIn("pauza", panels[-1])
+            self.assertIn("paused", panels[-1])
             self.gh("/comments", "POST", body=self.comments[0]["body"].split("`")[-2])
             v.relay.cycle(v)
-            self.assertIn("Monitor v3", panels[-1])
-            self.assertIn("Załadowany " + self.model, panels[-1])
+            self.assertIn("LocalAgent Relay v4.1", panels[-1])
+            self.assertIn("Loaded " + self.model, panels[-1])
             self.assertEqual(self.issue["state"], "closed")
+
+
+class DefaultPolicy(unittest.TestCase):
+    def test_no_models_enabled_by_default(self):
+        with patch.dict(v.os.environ, {}, clear=True), patch.object(
+                v.relay, "ollama", return_value={"models": [{"name": "example:local"}]}):
+            self.assertEqual(v.inventory(), {})
+
+    def test_remote_tests_disabled_without_project(self):
+        with patch.dict(v.os.environ, {}, clear=True), patch.object(v.review, "FILES", ("a.py",)), patch.object(v, "version") as version:
+            self.assertFalse(v.handle(dict(state="open", user={"id": 1}, title="RELAY TEST",
+                                           body="", number=1), 1))
+            version.assert_not_called()

@@ -3,27 +3,27 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import qwen_relay as relay
+import local_queue as relay
 
 
 class RelayTests(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
-        self.issue = dict(id=123, number=3, user={"id": 7}, title="QWEN DRAFT",
+        self.issue = dict(id=123, number=3, user={"id": 7}, title="RELAY DRAFT",
                           body="Propose tests", state="open", updated_at="t")
         self.comments = []
         self.visibility = "private"
         self.answer = "A draft"
         self.calls = 0
-        ctx = patch.multiple(relay, ROOT=Path(tmp.name), OUT=Path(tmp.name),
+        ctx = patch.multiple(relay, REPO="example-user/queue", BASE="repos/example-user/queue", ROOT=Path(tmp.name), OUT=Path(tmp.name),
                              github=self.github, ollama=self.ollama)
         ctx.start()
         self.addCleanup(ctx.stop)
 
     def github(self, path, method="GET", **data):
         if path == "user":
-            return dict(login="ddani3ll", id=7)
+            return dict(login="example-user", id=7)
         if path == relay.BASE:
             return dict(full_name=relay.REPO, visibility=self.visibility, has_issues=True)
         if "/issues?" in path:
@@ -77,14 +77,38 @@ class RelayTests(unittest.TestCase):
         self.assertNotIn(self.answer, self.comments[0]["body"])
 
     def test_local_task(self):
-        self.issue["title"] = "QWEN TASK"
+        self.issue["title"] = "RELAY TASK"
         relay.cycle()
         self.assertFalse(self.comments)
         self.assertEqual((relay.OUT / "issue-3.txt").read_text(), self.answer)
         self.assertEqual(self.issue["state"], "closed")
 
     def test_check(self):
-        self.issue["title"] = "QWEN CHECK"
+        self.issue["title"] = "RELAY CHECK"
         self.answer = "OK"
         relay.cycle()
         self.assertEqual(self.issue["state"], "closed")
+
+
+class PersonalQueueTests(unittest.TestCase):
+    def test_unconfigured_or_invalid_queue_never_contacts_github(self):
+        for name in ("", "abc", "../repo", "user/repo?query", "user/repo/issues"):
+            with patch.object(relay, "REPO", name), patch.object(relay, "github") as api:
+                with self.assertRaises(SystemExit):
+                    relay.verify()
+                api.assert_not_called()
+
+    def test_account_must_match_owner(self):
+        with patch.object(relay, "REPO", "alice/private"), patch.object(
+                relay, "github", side_effect=[dict(login="bob", id=1),
+                dict(full_name="alice/private", visibility="private", has_issues=True)]):
+            with self.assertRaises(SystemExit):
+                relay.verify()
+
+    def test_explicit_relative_files_only(self):
+        self.assertEqual(relay.selected_files(""), ())
+        self.assertEqual(relay.selected_files("src/a.py,tests/test_a.py"),
+                         ("src/a.py", "tests/test_a.py"))
+        for value in ("../x.py", "/x.py", "src/*.py", ".env", ".git/config", "a/../../b.py"):
+            with self.assertRaises(ValueError):
+                relay.selected_files(value)

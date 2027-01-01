@@ -2,9 +2,28 @@
 
 > Your AI. Your hardware. Your control.
 
-## Live Codex progress · v4.0.0
+## LocalAgent Relay 4.1
 
-Run `progress.py` independently or alongside the v3 queue below. It observes a single local Codex CLI project, including work started directly in the terminal. It does not depend on a particular model, application or GitHub organisation. Polling Ollama alone cannot tell you whether a Codex turn is running.
+Check a local Codex session from your phone or use a personal GitHub Issues queue to select a local Ollama model and request text drafts. Each installation uses its own account, computer and private queue. This public repository distributes the software only. **Never post tasks, progress, tokens or outputs here.**
+
+### Install on Linux
+
+Use Python 3.11+, Git and the GitHub CLI. Sign in with your own account. Create a dedicated private repository with Issues enabled and no collaborators. Skip creation if you already have a suitable queue.
+
+```bash
+gh auth status
+gh repo clone ddani3ll/localagent-relay
+cd localagent-relay
+python3 -B -m unittest -q
+gh repo create my-agent-queue --private
+export LOCALAGENT_REPO="$(gh api user --jq .login)/my-agent-queue"
+```
+
+Choose either feature or run both in separate terminals. Keep the worker running on a trusted computer. Each terminal needs its own environment variables.
+
+## Live Codex progress
+
+Run `progress.py` independently or alongside the model queue below. It observes a single local Codex CLI project, including work started directly in the terminal. It does not depend on a particular model, application or GitHub organisation. Polling Ollama alone cannot tell you whether a Codex turn is running.
 
 ### Quick start on Linux
 
@@ -15,7 +34,7 @@ project="$HOME/Projects/my-project"
 python3 -B -m unittest -q test_progress
 python3 -I progress.py setup "$project"
 python3 -I progress.py status "$project"
-python3 -I progress.py watch "$project" --repo OWNER/PRIVATE-QUEUE
+python3 -I progress.py watch "$project" --repo "$LOCALAGENT_REPO"
 ```
 
 1. Setup creates a project-local `.codex/hooks.json` using absolute paths. Keep it local and out of commits. It never replaces a different configuration. If you have existing hooks, use `python3 -I progress.py config "$project"` to inspect and merge the entries manually. Keep the relay checkout at the same trusted path.
@@ -34,92 +53,44 @@ For optional labels, append `--model local:32k --filename example.py` to `status
 - The local hook processes event data in memory, saves counters, timestamps and hashed identifiers in a private per-project directory under `~/.local/state/localagent-relay/`, and makes no network calls. Events over 4 MiB are skipped. The publisher sends a project marker, status metadata and explicitly allowed labels. It never posts raw prompts, commands, file contents, transcripts or tool output. Everyone with queue access can read the panel.
 - Each update checks repository visibility and edits only a matching, owner-authored issue. Keep the repository private. A missing panel among 100 open items requires manual review. Closing the issue while the watcher is running can create a replacement.
 
-## Optional v3 model queue
+## Optional Ollama queue
 
-LocalAgent Relay v3 lets you use a private GitHub Issues queue from your phone to select a local Ollama model, request text drafts and run a fixed test suite for a local Python project.
-
-**This public repository contains the tool. Keep tasks and results in the private queue.** Model inference runs locally. GitHub stores issue descriptions, posted drafts and status reports. Anyone with access to the queue can read them.
-
-## Before you start
-
-**Version 3 is configured for one installation.** Before using a fork, review the owner check in `verify()` and the `REPO`, `ROOT`, `OUT`, `STATUS` and `FILES` constants in `qwen_relay.py`. The queue must be private and the project directory must exist. Check the project-specific paths in `review.py` before enabling test reports. Cloning this repository alone does not configure a new installation.
-
-On Kali Linux, use Python 3.11 or later, GitHub CLI with access to the private queue, and a trusted local Ollama server. Check the signed-in account with `gh auth status`.
-
-The default Ollama address is `http://127.0.0.1:11434`. If Ollama runs on a Windows host, replace HOST with its address on a trusted local network. HTTP traffic is unencrypted.
+Start Ollama locally and check the exact installed tags with `ollama list`. Set a comma-separated list of allowed local GGUF tags. No models are enabled by default. Replace the example tag before starting.
 
 ```bash
-export QWEN_RELAY_URL=http://HOST:11434
+export LOCALAGENT_MODELS='example:local'
+python3 -B relay.py
 ```
 
-The default model allowlist is `qwen4-codex:32k,qwen4:35b-a3b`. To select other compatible local GGUF text models, set `QWEN_RELAY_MODELS` before startup to a comma-separated list of installed names with tags and no spaces. Models must support a 32K context and `think=false`. Relay checks local tags and digests. It does not install models.
+The worker uses `http://127.0.0.1:11434` by default. Use `LOCALAGENT_URL` for a trusted private endpoint. Keep Ollama off the public Internet. The worker makes outbound requests and needs no inbound port. It requires a personal private repository owned by the signed-in account. Check **LocalAgent Relay | Model queue** in that repository. Polling normally takes place every 60 seconds and pauses during generation.
 
-## Start v3
+From your phone, create an issue in your private queue under your own account. Use the exact title below.
 
-Stop any previous monitor with Ctrl+C. From the repository directory, run the offline tests and start one monitor on one machine.
-
-```bash
-python3 -B -m unittest -q && python3 -B relay_v3.py
-```
-
-Keep the terminal open. In the private queue, open the status issue named by `STATUS` and look for **Monitor v3** and a recent UTC timestamp. The monitor checks the queue every minute. Longer operations can delay the next check. CPU and RAM refer to Kali. VRAM is memory Ollama allocated to a model. The monitor does not measure Windows host CPU or GPU utilisation.
-
-## Control the relay from your phone
-
-On first launch, v3 pauses text tasks until you select a model. **Review open issues before starting a model.** Previously queued text requests can run without another confirmation. The selected model persists across restarts and can reload on the next request after it leaves memory.
-
-Create an issue as the queue owner. Use the exact title and body below.
-
-| Issue title | Issue body | Action after confirmation |
+| Title | Issue body | Result |
 | --- | --- | --- |
-| `RELAY START` | Exact installed model tag, for example `qwen4-codex:32k` | Load the model with a ten-minute keep-alive and select it after verifying it is running. |
-| `RELAY STOP` | Exact installed model tag | Unload the model and pause text tasks if it was selected. An answer already in progress can finish. |
-| `RELAY TEST` | Leave empty | Run the project tests on an isolated copy using bubblewrap and post aggregate results only. |
+| RELAY START | Exact allowed installed model tag | Load and select a model for text requests |
+| RELAY CHECK | Empty | Check for an OK reply and close on success |
+| RELAY DRAFT | Prompt, up to 4,000 characters | Post a text draft as a private comment for review |
+| RELAY TASK | Prompt, up to 4,000 characters | Save output on the worker and close on success |
+| RELAY STOP | Exact allowed model tag | Unload the model and pause if selected |
+| RELAY TEST | Empty | Run the configured pytest snapshot with bubblewrap |
 
-1. Check the action and the model name or project snapshot identifier in the relay comment.
-2. To approve, copy the exact confirmation line starting with `ZATWIERDZAM` into a new comment on the same issue within 15 minutes. Do not edit a comment to approve. To cancel, close the issue before approval.
-3. Wait for the result. If the request expires, the version changes or the issue is edited, close it and create a new one. After an interruption, check the current state before retrying. Keep the local state directory intact so a recorded attempt is not repeated automatically after a restart.
+For START, STOP and TEST, check the action and digest, then copy the exact `APPROVE ...` line into a new comment within 15 minutes. Expired requests need a new issue. Only the signed-in owner's issues and confirmations qualify. The confirmation uses the same account, so protect it accordingly. Start with RELAY START, confirm it, then try RELAY CHECK. Text jobs require a selected model. No shell commands are accepted from issues. Drafts cannot edit your project or start a Codex turn.
 
-Control requests skip unsupported names, pull requests, issues from other authors and threads with 100 or more comments. Isolated tests require a trusted project, its `.venv` and working `bwrap`. If isolation is unavailable, the relay skips the tests.
+### Optional project tests and local review
 
-The confirmation step prevents accidental actions. Anyone controlling the owner account can also approve them. Keep access tokens and account credentials private.
+Remote tests are disabled until you set both variables before starting the worker. List every necessary source, test and configuration file explicitly. Use a trusted project with pytest in its own `.venv` and bubblewrap installed on the host.
 
-## Request a draft
+```bash
+export LOCALAGENT_PROJECT="$HOME/Projects/my-project"
+export LOCALAGENT_FILES='app.py,tests/test_app.py,pytest.ini'
+python3 -B relay.py
+```
 
-The following titles are literal v3 commands retained for compatibility. Use the issue body for a task of up to 4,000 characters. These requests do not require a confirmation code.
+Only present listed files are copied. Compare coverage with your full suite. A missing dependency can make a run incomplete. In a separate shell with the same settings, `python3 review.py` runs a local review against HEAD and prints a diff if changed. One-off review runs pytest without bubblewrap. Use only with trusted code. The optional `--watch` mode uses bubblewrap. **Adding --send uploads selected diffs and test counts to the private queue.** Inspect locally first. Filtering can miss sensitive information.
 
-| Issue title | Result |
-| --- | --- |
-| `QWEN CHECK` | Check for an OK response and close the issue on success. |
-| `QWEN TASK` | Save the answer locally and close the issue. Create a new issue for each new task. |
-| `QWEN DRAFT` | Save a local draft, post it for review if the filter permits and leave the issue open. |
+### Privacy and upgrades
 
-Find local results in the local directory configured by `OUT`. If posting is withheld, inspect the matching file in `drafts-v2/` locally. Reference the issue number and draft version when reviewing a result.
+Keep the queue private with no other writers. GitHub stores issue bodies, comments and history. The model sees the supplied prompt and system instructions. The queue reports timestamps, host CPU/RAM, selected and available model tags and loaded model VRAM. Drafts and receipts live under `~/.local/state/localagent-relay/queues/`. Stop with Ctrl+C. Stop the worker before changing repository access.
 
-The model receives the task text. Relay does not run shell commands from issues, execute generated answers, edit project files or deploy changes. Review and integration are manual. Use synthetic examples only. Keep secrets and personal information out of prompts and reports. The draft filter cannot detect every sensitive value.
-
-## Offline tests and legacy mode
-
-Run `python3 -m unittest -v` from the repository directory for detailed offline test results. Tests use simulated GitHub and Ollama responses and temporary output directories.
-
-For the legacy v2 text monitor, stop v3 and run `python3 qwen_relay.py`. Both versions share a lock and state directory. The v2 monitor uses `qwen4-codex:32k` and checks up to 100 recently updated open issues and pull requests every five minutes. It skips pull requests and other authors. Its status report includes UTC time, model loading status and the sizes and modification times of the two monitored files. Stop it with Ctrl+C.
-
-## Optional project review
-
-Run `review.py` alongside the monitor from the repository directory on Kali. Use it only with a trusted project. It accepts no commands from GitHub or the model.
-
-| Command | Behaviour |
-| --- | --- |
-| `python3 review.py` | Preview a report locally without contacting GitHub. |
-| `python3 review.py --send` | Run a one-off check and send the report to the private queue. |
-| `python3 review.py --send --watch` | Check immediately and then every five minutes. Stop with Ctrl+C. |
-
-**Review both files before enabling uploads.** Reports include changes to the two monitored Python files relative to HEAD, including staged changes and new files. Before the first commit, the baseline is empty. New files appear in full. No difference means no issue.
-
-One-off tests run with your user permissions. Watch mode uses bubblewrap with networking disabled and restricted file access. It requires working user namespaces, system Python under `/usr` and a project `.venv`. If isolation fails, the report can include a diff marked `INCOMPLETE`. Watch mode never retries without isolation.
-
-Pytest runs on a temporary copy of Python modules, tests and selected configuration files. The database and reports are excluded. The timeout is 120 seconds and third-party plugin autoloading is disabled. Code and test results are not sent to Ollama.
-
-A review issue includes the snapshot identifier and aggregate JUnit XML results, without raw logs. `CHECK` requires review and `INCOMPLETE` indicates a partial result. A passing run does not establish full test coverage.
-
-The script withholds reports for snapshots that change during testing, symbolic links, certain secret patterns or diffs larger than 48,000 bytes. A local marker and comparison against the last 100 issues reduce duplicates. Review the issue number and snapshot version before deciding. Approval does not apply or deploy changes.
+Earlier project-specific workers use different filenames, settings, issue titles and state. Keep your old checkout separate, use a new private queue for migration and select the model again. The v4 progress watcher is unchanged. Do not run multiple workers on the same queue.

@@ -1,4 +1,4 @@
-"""Opt-in, owner-confirmed local actions for the private Guardian queue."""
+"""Opt-in, owner-confirmed local actions for the private queue."""
 import hashlib
 import json
 import os
@@ -7,7 +7,7 @@ import re
 import secrets
 import time
 
-import qwen_relay as relay
+import local_queue as relay
 import review
 
 TTL = 900
@@ -29,13 +29,13 @@ def resources():
                for line in Path("/proc/meminfo").read_text().splitlines()
                if line.startswith(("MemTotal:", "MemAvailable:"))}
         used = mem["MemTotal"] - mem["MemAvailable"]
-        return f"Kali CPU {cpu:.0f}% · RAM {used/2**20:.1f}/{mem['MemTotal']/2**20:.1f} GiB"
+        return f"Host CPU {cpu:.0f}% · RAM {used/2**20:.1f}/{mem['MemTotal']/2**20:.1f} GiB"
     except (OSError, KeyError, ArithmeticError, ValueError, IndexError):
-        return "Kali · brak pomiaru"
+        return "Host · metrics unavailable"
 
 
 def inventory():
-    allowed = set(os.environ.get("QWEN_RELAY_MODELS", "qwen4-codex:32k,qwen4:35b-a3b").split(","))
+    allowed = set(os.environ.get("LOCALAGENT_MODELS", "").split(","))
     return {m["name"]: m["digest"] for m in relay.ollama("tags")["models"]
             if m["name"] in allowed and TAG.fullmatch(m["name"])
             and "cloud" not in m["name"].lower() and not m.get("remote_host")
@@ -47,7 +47,7 @@ def controller_dir():
     folder = relay.OUT / "control-v3"
     folder.mkdir(mode=0o700, exist_ok=True)
     if folder.resolve() != folder or folder.stat().st_mode & 0o077:
-        raise SystemExit("Sprawdź prywatny katalog control-v3.")
+        raise SystemExit("Check private state directory.")
     return folder
 
 
@@ -72,18 +72,18 @@ def ready():
 
 
 def panel(base):
-    lines = [base.replace("Monitor v2", "Monitor v3"), resources()]
+    lines = [base, resources()]
     try:
         models = inventory()
         state = selection()
-        active = state["name"] if state and models.get(state["name"]) == state["digest"] else "pauza"
-        lines.append("Zadania tekstowe · " + active)
-        lines.append("Dostępne · " + (", ".join(sorted(models)) or "brak"))
+        active = state["name"] if state and models.get(state["name"]) == state["digest"] else "paused"
+        lines.append("Text tasks · " + active)
+        lines.append("Available · " + (", ".join(sorted(models)) or "missing"))
         for m in relay.ollama("ps")["models"]:
             if m["name"] in models:
-                lines.append(f"Załadowany {m['name']} · VRAM {int(m['size_vram'])/2**30:.2f} GiB")
+                lines.append(f"Loaded {m['name']} · VRAM {int(m['size_vram'])/2**30:.2f} GiB")
     except Exception:
-        lines.append("Ollama · brak pełnych danych")
+        lines.append("Ollama · partial data")
     return "\n\n".join(lines)
 
 
@@ -105,17 +105,17 @@ def execute(action, name, digest, files):
         save(path, None)
     result = relay.ollama("generate", dict(model=name, stream=False, keep_alive="10m" if start else 0))
     if result.get("done") is not True:
-        return "Niepotwierdzony wynik Ollamy."
+        return "Ollama result unconfirmed."
     for _ in range(5):
         running = [m for m in relay.ollama("ps")["models"] if m["name"] == name]
         if not start and not running:
-            return "Model zwolniony."
+            return "Model unloaded."
         if start and any(m.get("digest") == digest for m in running):
             save(path, dict(name=name, digest=digest))
             relay.MODEL = name
-            return "Model załadowany i wybrany."
+            return "Model loaded and selected."
         time.sleep(1)
-    return "Nie potwierdzono stanu modelu."
+    return "Model state unconfirmed."
 
 
 def owned(issue, uid):
@@ -134,7 +134,7 @@ def handle(issue, uid):
     url = relay.BASE + f"/issues/{number}"
     action = issue["title"]
     name = (issue["body"] or "").strip()
-    if action == "RELAY TEST" and name:
+    if action == "RELAY TEST" and (name or not review.FILES or not os.getenv("LOCALAGENT_PROJECT")):
         return False
     if action != "RELAY TEST" and not TAG.fullmatch(name):
         return False
@@ -151,8 +151,8 @@ def handle(issue, uid):
         return False
     if not record:
         token = secrets.token_hex(8)
-        body = (f"{action} {name} · wersja `{digest}`\n\n"
-                f"Potwierdź w ciągu 15 min osobnym komentarzem\n\n`ZATWIERDZAM {token}`")
+        body = (f"{action} {name} · version `{digest}`\n\n"
+                f"Confirm within 15 minutes in a new comment\n\n`APPROVE {token}`")
         record = dict(key=key(issue), token=token, digest=digest, expires=time.time()+TTL)
         comment = relay.github(url + "/comments", "POST", body=body)
         record["challenge"] = comment["id"]
@@ -166,23 +166,23 @@ def handle(issue, uid):
     valid = [c for c in comments if c["user"]["id"] == uid and c["updated_at"] == c["created_at"]]
     if not any(c["id"] == record["challenge"] for c in valid):
         return False
-    if not any(c["id"] > record["challenge"] and c["body"] == "ZATWIERDZAM " + record["token"]
+    if not any(c["id"] > record["challenge"] and c["body"] == "APPROVE " + record["token"]
                for c in valid):
         return False
     if relay.verify() != uid:
-        raise SystemExit("Zmiana konta")
+        raise SystemExit("Account changed")
     current = relay.github(url)
     if not owned(current, uid) or key(current) != record["key"]:
         return False
     digest, files = version(action, name)
     if digest != record["digest"] or time.time() >= record["expires"]:
         return False
-    record.update(claimed=True, result="Przerwano. Sprawdź stan przed ponowieniem.")
+    record.update(claimed=True, result="Interrupted. Check before retrying.")
     save(path, record)
     try:
         record["result"] = execute(action, name, digest, files)
     except Exception:
-        record["result"] = "Błąd działania. Sprawdź stan lokalnie."
+        record["result"] = "Action failed. Check locally."
     save(path, record)
     finish(url, issue, uid, record)
     return True
@@ -190,11 +190,11 @@ def handle(issue, uid):
 
 def finish(url, issue, uid, record):
     if relay.verify() != uid:
-        raise SystemExit("Zmiana konta")
+        raise SystemExit("Account changed")
     current = relay.github(url)
     if not owned(current, uid) or key(current) != key(issue):
         return
-    message = f"Relay v3 · {record['token']} · {record['result']}"
+    message = f"Relay v4.1 · {record['token']} · {record['result']}"
     if not any(c["user"]["id"] == uid and c["body"] == message
                for c in relay.github(url + "/comments?per_page=100")):
         relay.github(url + "/comments", "POST", body=message)
@@ -207,7 +207,7 @@ def process(issues, uid):
             if handle(issue, uid):
                 break
         except Exception as exc:
-            print("Relay v3", issue["number"], type(exc).__name__, flush=True)
+            print("Relay v4.1", issue["number"], type(exc).__name__, flush=True)
 
 
 if __name__ == "__main__":

@@ -13,12 +13,13 @@ class ReviewTests(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.git("init", "-q")
+        self.enterContext(patch.object(r, "FILES", ("app/ingestion.py", "tests/test_ingestion.py")))
         self.code = self.root / r.FILES[0]
         self.code.parent.mkdir()
         self.code.write_text("x = 1\n")
         self.posts = []
         self.private = True
-        ctx = patch.multiple(r.relay, ROOT=self.root, OUT=self.root, github=self.api)
+        ctx = patch.multiple(r.relay, REPO="example-user/queue", BASE="repos/example-user/queue", ROOT=self.root, OUT=self.root, github=self.api)
         ctx.start()
         self.addCleanup(ctx.stop)
 
@@ -27,18 +28,18 @@ class ReviewTests(unittest.TestCase):
 
     def api(self, path, method="GET", **data):
         if path == "user":
-            return {"id": 7, "login": "ddani3ll"}
+            return {"id": 7, "login": "example-user"}
         if path == r.relay.BASE:
             return dict(full_name=r.relay.REPO, has_issues=True,
                         visibility="private" if self.private else "public")
         if method == "POST":
-            self.assertEqual(path, "repos/TraceGuardianUK/Guardian-Monitor/issues")
+            self.assertEqual(path, "repos/example-user/queue/issues")
             self.posts.append(dict(data, number=8, user={"id": 7}))
             return self.posts[-1]
         return self.posts
 
     def test_empty_repository_and_whitelist(self):
-        (self.root / "guardian/other.py").write_text("PRIVATE")
+        (self.root / "app/other.py").write_text("PRIVATE")
         (self.root / ".env").write_text("PRIVATE")
         head, old = r.baseline(self.root)
         self.assertEqual(head, "empty")
@@ -109,7 +110,7 @@ class ReviewTests(unittest.TestCase):
     def test_synthetic_runner(self):
         python = self.root / ".venv/bin/python"
         python.parent.mkdir(parents=True)
-        python.write_text("#!/bin/sh\ntest -f guardian/ingestion.py || exit 4\n"
+        python.write_text("#!/bin/sh\ntest -f app/ingestion.py || exit 4\n"
                           "echo '<testsuite><testcase/></testsuite>' > result.xml\n")
         python.chmod(0o700)
         self.assertIn("PASS", r.run_tests(self.root, r.snapshot(self.root), False))

@@ -1,4 +1,4 @@
-"""Qwen Relay: report local ingestion changes to the private queue only."""
+"""LocalAgent Relay: report selected local changes to the private queue only."""
 import argparse
 import difflib
 import fcntl
@@ -14,9 +14,9 @@ import tempfile
 import time
 import xml.etree.ElementTree as ET
 
-import qwen_relay as relay
+import local_queue as relay
 
-FILES = ("guardian/ingestion.py", "tests/test_ingestion.py")
+FILES = relay.FILES
 SECRET = re.compile(
     r"(?i)github_pat_|gh[pousr]_|sk-[a-z0-9]{12}|BEGIN [A-Z ]*PRIVATE KEY|"
     r"bearer\s+\S{8}|(?:password|api[_-]?key|secret|token)\s*[:=]\s*['\"]\S+|"
@@ -39,13 +39,9 @@ def read_local(root, rel):
 
 def snapshot(root):
     files = {}
-    for pattern in ("guardian/*.py", "tests/*.py", "guardian.py", "pytest.ini",
-                    "config/catalogue.toml", "AGENTS.md", "CHANGELOG.md", "README.md"):
-        for file in sorted(root.glob(pattern)):
-            rel = file.relative_to(root).as_posix()
-            data = read_local(root, rel)
-            if data is None:
-                raise ValueError("File changed")
+    for rel in FILES:
+        data = read_local(root, rel)
+        if data is not None:
             files[rel] = data
     if not files:
         raise ValueError("Missing sources")
@@ -141,45 +137,47 @@ def review(send=False, watch=False):
     head, old = baseline(root)
     diff = changes(files, old)
     if not diff:
-        print("Brak zmian względem HEAD.", flush=True)
+        print("No changes against HEAD.", flush=True)
         return
     hashes = {p: hashlib.sha256(b).hexdigest() for p, b in files.items()}
     version = relay.digest(json.dumps([head, hashes], sort_keys=True))
     state = relay.OUT / ("review-" + version + ".sent")
     if send and state.exists():
-        print("Raport już przekazany.", flush=True)
+        print("Report already sent.", flush=True)
         return
     uid = relay.verify() if send else None
     result = run_tests(root, files, watch)
     if snapshot(root) != files or baseline(root)[0] != head:
         raise ValueError("Changed snapshot")
-    title = "GUARDIAN REVIEW " + version[:16]
+    title = "RELAY REVIEW " + version[:16]
     fence = "`" * max(4, 1 + max(map(len, re.findall(r"`+", diff)), default=0))
-    body = (f"**Guardian Intelligence • do recenzji**\n\nWersja `{version}`\n\n"
-            f"Baza `{head}` • pytest {result}\n\n{fence}diff\n{diff}\n{fence}")
+    body = (f"**LocalAgent Relay • review**\n\nVersion `{version}`\n\n"
+            f"Base `{head}` • pytest {result}\n\n{fence}diff\n{diff}\n{fence}")
     if not send:
         print(body)
         return
     if len(body.encode()) > 60000 or relay.verify() != uid:
-        raise SystemExit("Stop. Sprawdź raport i konto.")
+        raise SystemExit("Stop. Check report and account.")
     existing = relay.github(relay.BASE + "/issues?state=all&per_page=100&sort=created")
     match = next((i for i in existing if i["title"] == title and i["user"]["id"] == uid
                   and "pull_request" not in i and i.get("body") == body), None)
     if not match:
         if relay.verify() != uid:
-            raise SystemExit("Zmiana konta")
+            raise SystemExit("Account changed")
         match = relay.github(relay.BASE + "/issues", "POST", title=title, body=body)
-    print(f"Guardian-Monitor #{int(match['number'])} • {result}", flush=True)
+    print(f"private queue #{int(match['number'])} • {result}", flush=True)
     if not result.startswith("INCOMPLETE"):
         state.touch(mode=0o600)
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--send", action="store_true", help="Send the report to Guardian-Monitor")
+    parser.add_argument("--send", action="store_true", help="Send the report to private queue")
     parser.add_argument("--watch", action="store_true", help="Repeat locally every five minutes with bubblewrap")
     args = parser.parse_args()
     os.umask(0o077)
+    if not os.getenv("LOCALAGENT_PROJECT") or not FILES:
+        parser.error("Set LOCALAGENT_PROJECT and LOCALAGENT_FILES")
     relay.OUT.mkdir(parents=True, exist_ok=True)
     with (relay.OUT / "review.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -187,7 +185,7 @@ if __name__ == "__main__":
             try:
                 review(args.send, args.watch)
             except Exception as exc:
-                print("Raport wstrzymany:", type(exc).__name__, flush=True)
+                print("Report withheld:", type(exc).__name__, flush=True)
                 if not args.watch:
                     raise SystemExit(1)
             if not args.watch:
