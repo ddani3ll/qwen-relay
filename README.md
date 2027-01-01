@@ -1,8 +1,36 @@
-# Qwen Relay
+# Qwen Relay v3
 
-Most między prywatną kolejką GitHub Issues a lokalnym modelem Qwen w Ollamie. Wersja zbudowana na podstawie Guardian Monitor v2 dla Guardian Intelligence.
+Prywatna kolejka GitHub Issues do obsługi lokalnej Ollamy i testów Guardian Intelligence. To repozytorium zawiera wyłącznie narzędzie. Nie publikuj tutaj zadań ani wyników.
 
-## Uruchomienie na Kali
+## Sterowanie z telefonu
+
+Na Kali sprawdź konto i adres Ollamy według instrukcji poniżej. Zatrzymaj stary monitor i uruchom z katalogu repozytorium:
+
+```bash
+python3 -B -m unittest -q && python3 -B relay_v3.py
+```
+
+Pozostaw jeden proces na jednym komputerze. W prywatnym [Guardian-Monitor](https://github.com/TraceGuardianUK/Guardian-Monitor/issues) znajdź **Guardian status** z napisem Monitor v3 i świeżą godziną UTC. Kontrola odbywa się co minutę, dłuższe operacje opóźniają kolejny cykl. CPU i RAM dotyczą Kali. VRAM oznacza pamięć przypisaną modelowi przez Ollamę. Brak pomiaru obciążenia GPU i CPU hosta Windows.
+
+Utwórz nowe zgłoszenie jako właściciel kolejki.
+
+| Dokładny tytuł | Opis | Po potwierdzeniu |
+| --- | --- | --- |
+| RELAY START | np. `qwen4-codex:32k` | Ładuje zainstalowany model na 10 minut i wybiera go dla kolejki tekstowej po weryfikacji w ps. |
+| RELAY STOP | dokładna nazwa modelu | Zwalnia model. Jeśli był wybrany, pauzuje kolejkę tekstową. |
+| RELAY TEST | zostaw pusty | Testuje kopię lokalnego kodu w bubblewrap. Udostępnia wyłącznie zbiorczy wynik. |
+
+1. Sprawdź operację, nazwę lub skrót wersji w komentarzu. Jeśli się zgadzają, skopiuj sam tekst `ZATWIERDZAM ...` jako nowy komentarz w tym samym zgłoszeniu w ciągu 15 minut. Nie edytuj komentarza. Aby anulować, zamknij przed zatwierdzeniem.
+2. Poczekaj na komentarz z wynikiem. Po wygaśnięciu, zmianie wersji lub edycji zadania zamknij zgłoszenie i utwórz nowe. Nieobsługiwane nazwy, PR, cudze zgłoszenia i wątki ze 100 komentarzami są pomijane. Przy przerwaniu sprawdź stan przed ponowieniem. Lokalny zapis próby zapobiega automatycznemu powtórzeniu po restarcie. Nie usuwaj katalogu stanu.
+3. Pierwszy start v3 wstrzymuje kolejkę tekstową do wyboru modelu. Wybór przeżywa restart i wygaśnięcie modelu w pamięci. Następne QWEN CHECK, TASK lub DRAFT mogą go załadować ponownie. Te trzy zadania działają bez dodatkowego kodu, w tym wcześniejsze otwarte zadania. Przed START przejrzyj kolejkę. STOP nie przerywa trwającej odpowiedzi.
+
+Domyślna lista lokalna to `qwen4-codex:32k,qwen4:35b-a3b`. Możesz przed startem ustawić `QWEN_RELAY_MODELS` na listę zaufanych nazw GGUF z tagami oddzielonych przecinkami bez spacji. Wybieraj modele tekstowe obsługujące ustawienia kolejki (32K, think=false). Relay sprawdza tagi i skróty lokalne. Nie instaluje modeli. Używaj zaufanego serwera Ollama w trybie lokalnym. Testy wymagają zaufanego projektu, .venv i działającego bwrap. Brak izolacji oznacza brak uruchomienia testów.
+
+Kod potwierdzenia chroni przed przypadkowym wykonaniem. Każdy z dostępem do konta właściciela może też zatwierdzać. To nie jest drugi składnik logowania. Nie udostępniaj konta ani tokenów. Skrypt nie wykonuje poleceń powłoki z Issues. Zatrzymasz go przez Ctrl+C.
+
+## Tryb zgodności v2
+
+### Uruchomienie na Kali
 
 Potrzebujesz Pythona 3.11+, GitHub CLI z dostępem do zgłoszeń jako `ddani3ll` i modelu `qwen4-codex:32k`. Katalog `~/Projects/Guardian-Intelligence` musi istnieć. Kod znajduje się w tym repozytorium. Kolejka pozostaje w [Guardian-Monitor](https://github.com/TraceGuardianUK/Guardian-Monitor/issues).
 
@@ -11,7 +39,7 @@ Potrzebujesz Pythona 3.11+, GitHub CLI z dostępem do zgłoszeń jako `ddani3ll`
 3. Zatrzymaj poprzedni monitor za pomocą Ctrl+C. Obie wersje współdzielą blokadę i katalog wyników.
 4. Uruchom `python3 qwen_relay.py`. Zostaw terminal otwarty. Ctrl+C zatrzymuje proces.
 
-## Kolejka
+### Kolejka
 
 Utwórz zgłoszenie na koncie właściciela w prywatnym Guardian-Monitor. Użyj dokładnego tytułu z tabeli. Zadanie wpisz w opisie, do 4000 znaków.
 

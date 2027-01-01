@@ -50,13 +50,16 @@ def ollama(route, data=None):
     with build_opener(ProxyHandler({}), NoRedirect()).open(req, timeout=230 if data else 5) as r:
         return json.loads(r.read(2_000_000))
 
-def status():
-    try:
-        loaded = any(m["name"] == MODEL for m in ollama("ps")["models"])
-        model = "załadowany" if loaded else "niezaładowany"
-    except Exception:
-        model = "brak odpowiedzi"
-    lines = [MARK, "Monitor v2 • QWEN DRAFT", datetime.now(timezone.utc).isoformat(timespec="seconds"), "Qwen • " + model]
+def status(include_model=True):
+    if include_model:
+        try:
+            loaded = any(m["name"] == MODEL for m in ollama("ps")["models"])
+            model = "załadowany" if loaded else "niezaładowany"
+        except Exception:
+            model = "brak odpowiedzi"
+    lines = [MARK, "Monitor v2 • QWEN DRAFT", datetime.now(timezone.utc).isoformat(timespec="seconds")]
+    if include_model:
+        lines.append("Qwen • " + model)
     for rel in FILES:
         p = ROOT / rel
         info = "brak"
@@ -141,17 +144,22 @@ def draft(issue, uid, question):
     print(f"Komentarz #{n} zapisany.", flush=True)
     return True
 
-def cycle():
+def cycle(controller=None):
     uid = verify()
     issues = [i for i in github(BASE + "/issues?state=open&per_page=100&sort=updated")
               if "pull_request" not in i and i["user"]["id"] == uid]
+    if controller:
+        controller.process(issues, uid)
+    message = status() if not controller else controller.panel(status(False))
     panel = next((i for i in issues if i["title"] == STATUS and
                   (i.get("body") or "").startswith(MARK)), None)
     if panel:
-        github(BASE + "/issues/" + str(panel["number"]), "PATCH", body=status())
+        github(BASE + "/issues/" + str(panel["number"]), "PATCH", body=message)
     else:
-        github(BASE + "/issues", "POST", title=STATUS, body=status())
+        github(BASE + "/issues", "POST", title=STATUS, body=message)
     print(time.ctime(), "Status OK", flush=True)
+    if controller and not controller.ready():
+        return
     for i in sorted(issues, key=lambda x: x["number"]):
         question = prompt(i)
         if not question:
@@ -187,7 +195,7 @@ def cycle():
         print("Wynik lokalny", target, flush=True)
         break
 
-if __name__ == "__main__":
+def main(controller=None):
     os.umask(0o077)
     if not ROOT.is_dir():
         raise SystemExit("Brak katalogu Guardian-Intelligence")
@@ -201,11 +209,15 @@ if __name__ == "__main__":
         while True:
             start = time.monotonic()
             try:
-                cycle()
+                cycle(controller)
             except FileNotFoundError:
                 raise SystemExit("Sprawdź instalację gh oraz ścieżki.")
             except Exception as exc:
                 print("Błąd", type(exc).__name__, "Ponowię w kolejnym cyklu.", flush=True)
-            time.sleep(max(5, 300 - (time.monotonic() - start)))
+            time.sleep(max(5, (60 if controller else 300) - (time.monotonic() - start)))
     except KeyboardInterrupt:
         print("Zatrzymano.")
+
+
+if __name__ == "__main__":
+    main()
