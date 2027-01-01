@@ -2,6 +2,40 @@
 
 > Your AI. Your hardware. Your control.
 
+## Live Codex progress · v4.0.0
+
+Run `progress.py` independently or alongside the v3 queue below. It observes a single local Codex CLI project, including work started directly in the terminal. It does not depend on a particular model, application or GitHub organisation. Polling Ollama alone cannot tell you whether a Codex turn is running.
+
+### Quick start on Linux
+
+Use Python 3.11+, a Codex CLI with [lifecycle hooks](https://developers.openai.com/codex/hooks/) and, for remote updates, GitHub CLI signed into an account with write access to a **private** repository with Issues enabled. Run these commands from this checkout. Replace the project path and repository name with your own.
+
+```bash
+project="$HOME/Projects/my-project"
+python3 -B -m unittest -q test_progress
+python3 -I progress.py setup "$project"
+python3 -I progress.py status "$project"
+python3 -I progress.py watch "$project" --repo OWNER/PRIVATE-QUEUE
+```
+
+1. Setup creates a project-local `.codex/hooks.json` using absolute paths. Keep it local and out of commits. It never replaces a different configuration. If you have existing hooks, use `python3 -I progress.py config "$project"` to inspect and merge the entries manually. Keep the relay checkout at the same trusted path.
+2. Open a fresh Codex session at the exact project root. Use `/hooks` to inspect and trust the local commands. Run a new turn. Monitoring starts with new events and does not replay earlier terminal activity.
+3. Leave the watcher running. It prints the private **LocalAgent Relay | Codex progress** issue URL. Refresh that issue to see updates. No queue worker or model restart is required. Run just `status` for a local snapshot without GitHub.
+4. Stop publishing with Ctrl+C. Disable the hooks in Codex to stop local collection. Existing issue history remains on GitHub.
+
+For optional labels, append `--model local:32k --filename example.py` to `status` or `watch`, using exact model tags and file basenames. Repeat each flag as needed. Only explicitly listed matches are displayed. Use non-sensitive labels.
+
+### Reading the panel
+
+- Each update shows UTC time, last observed activity, elapsed time, tool count, model requests, approvals, compactions and observed errors. **Completed turn** means Codex ended a turn. Check the result separately.
+- The latest prompt selects the tracked session. Use one session per project. Concurrent tools can change which phase appears last. A permission request indicates the last observed event, not permission to act.
+- Recognised pytest summaries supply pass counts. Unrecognised output stays unknown. File counts cover distinct targets inferred from supported patch and shell redirection operations, up to 1,000. They are not a Git diff. Four consecutive identical tool commands flag a possible loop, not proof of one.
+- A long generation can go quiet. After 180 seconds without events, active work shows **No recent events**. The watcher normally updates every 30 seconds and backs off on connection errors. Treat a panel older than 90 seconds as offline.
+- The local hook processes event data in memory, saves counters, timestamps and hashed identifiers in a private per-project directory under `~/.local/state/localagent-relay/`, and makes no network calls. Events over 4 MiB are skipped. The publisher sends a project marker, status metadata and explicitly allowed labels. It never posts raw prompts, commands, file contents, transcripts or tool output. Everyone with queue access can read the panel.
+- Each update checks repository visibility and edits only a matching, owner-authored issue. Keep the repository private. A missing panel among 100 open items requires manual review. Closing the issue while the watcher is running can create a replacement.
+
+## Optional v3 model queue
+
 LocalAgent Relay v3 lets you use a private GitHub Issues queue from your phone to select a local Ollama model, request text drafts and run a fixed test suite for a local Python project.
 
 **This public repository contains the tool. Keep tasks and results in the private queue.** Model inference runs locally. GitHub stores issue descriptions, posted drafts and status reports. Anyone with access to the queue can read them.
